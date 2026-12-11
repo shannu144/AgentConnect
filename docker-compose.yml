@@ -1,0 +1,79 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: agentconnect-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agentconnect}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentconnect}
+      POSTGRES_DB: ${POSTGRES_DB:-agentconnect}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentconnect -d agentconnect"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: agentconnect-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: agentconnect-backend
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-agentconnect}:${POSTGRES_PASSWORD:-agentconnect}@postgres:5432/${POSTGRES_DB:-agentconnect}
+      SYNC_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-agentconnect}:${POSTGRES_PASSWORD:-agentconnect}@postgres:5432/${POSTGRES_DB:-agentconnect}
+      REDIS_URL: redis://redis:6379/0
+      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: agentconnect-worker
+    command: ["python", "-m", "app.workers.stream"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-agentconnect}:${POSTGRES_PASSWORD:-agentconnect}@postgres:5432/${POSTGRES_DB:-agentconnect}
+      SYNC_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-agentconnect}:${POSTGRES_PASSWORD:-agentconnect}@postgres:5432/${POSTGRES_DB:-agentconnect}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: agentconnect-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
