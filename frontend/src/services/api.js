@@ -1,4 +1,8 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+const rawApiBase = (import.meta.env.VITE_API_BASE_URL || '').trim();
+const API_BASE =
+  rawApiBase && !rawApiBase.includes('<') && !rawApiBase.includes('your-')
+    ? rawApiBase.replace(/\/+$/, '')
+    : '/api/v1';
 
 class ApiClient {
   getToken() {
